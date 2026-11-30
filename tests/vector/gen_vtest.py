@@ -320,6 +320,27 @@ for lmul in ("mf2", "m2", "m4"):
         t(f"vslide1up.vx v4, v8, a2", sew=sew, lmul=lmul, avl=20)
         t(f"vslide1down.vx v4, v8, a2", sew=sew, lmul=lmul, avl=20)
         t(f"vslidedown.vx v4, v8, a2", sew=sew, lmul=lmul, avl=20)
+# Compares and the scalar-index gathers at LMUL above 1, at every SEW, with a
+# full group and a tail: a compare writes every source register's elements
+# into the one mask register, and a gather's index may name an element in any
+# register of the group, the last element, or one at or past VLMAX.
+for lmul in ("m2", "m4", "m8"):
+    for sew in (8, 16, 32, 64):
+        vlmax = (128 // sew) * int(lmul[1])
+        for avl in (vlmax, vlmax // 2 + 3):
+            kw = dict(sew=sew, lmul=lmul, avl=avl)
+            t("vmseq.vv v1, v8, v8", **kw)
+            t("vmsne.vv v1, v8, v16", **kw)
+            t("vmsltu.vv v1, v8, v16", **kw)
+            t("vmsle.vv v1, v8, v16", **kw)
+            t("vmsgt.vx v1, v8, a2", **kw)
+            t("vmsgtu.vi v1, v8, -3", **kw)
+            t("vmin.vv v24, v8, v16", **kw)
+            t("vmaxu.vx v24, v8, a2", **kw)
+            t("vrsub.vi v24, v8, 5", **kw)
+            t("vrgather.vi v24, v8, 31", **kw)
+            for ix in (1, vlmax // 2 + 1, vlmax - 1, vlmax, 300):
+                t("vrgather.vx v24, v8, a2", prep=[f"li a2, {ix}"], **kw)
 # vl = 0 and vl = vlmax
 t("vadd.vv v1, v2, v3", avl=0)
 t("vadd.vv v1, v2, v3", avl=64)
