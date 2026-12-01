@@ -413,14 +413,16 @@ pub struct Cpu {
     // Zcmop, Zfa, Zawrs, Zacas, Zabha); `vector_enabled` is V's (with Zvbb,
     // Zvkt, Zvfh): with it clear the decoder rejects every vector encoding and
     // none of this state is reachable.  `set_rva23_enabled` sets both.  RVA23
-    // makes Zabha and Zvfh optional: `zabha_enabled` and `zvfh_enabled` follow
-    // the two switches unless `set_extensions` turns them off (a hart with
-    // Zvfhmin only takes SEW 16 in the conversions to and from f32).
+    // makes Zabha, Zacas and Zvfh optional: `zabha_enabled`, `zacas_enabled`
+    // and `zvfh_enabled` follow the two switches unless `set_extensions` turns
+    // them off (a hart with Zvfhmin only takes SEW 16 in the conversions to and
+    // from f32).
     pub v: VectorUnit,
     pub vs: u8,
     pub rva23_enabled: bool,
     pub vector_enabled: bool,
     pub zabha_enabled: bool,
+    pub zacas_enabled: bool,
     pub zvfh_enabled: bool,
 
     /// Widest `satp` MODE this hart accepts, as the raw encoding (8 = Sv39,
@@ -577,6 +579,7 @@ impl Cpu {
             rva23_enabled: false,
             vector_enabled: false,
             zabha_enabled: false,
+            zacas_enabled: false,
             zvfh_enabled: false,
             max_satp_mode: SatpMode::Sv39 as u64,
 
@@ -786,18 +789,16 @@ impl Cpu {
     pub const fn set_rva23_enabled(&mut self, on: bool) {
         self.rva23_enabled = on;
         self.zabha_enabled = on;
+        self.zacas_enabled = on;
         self.set_vector_enabled(on);
     }
 
-    /// Turn V on or off on its own; [`Cpu::set_rva23_enabled`] sets it with
-    /// the rest of the profile.  A hart with the RVA23 scalar extensions but
-    /// no vector unit is RVA23 minus V.  Gates the vector encodings, the
-    /// `misa` V bit, `mstatus.VS` and the vector CSRs.
-    /// Turn the optional Zvfh and Zabha off (or back on) after
+    /// Turn the optional Zvfh, Zabha and Zacas off (or back on) after
     /// [`Cpu::set_rva23_enabled`] / [`Cpu::set_vector_enabled`] set them.
-    pub const fn set_extensions(&mut self, zvfh: bool, zabha: bool) {
+    pub const fn set_extensions(&mut self, zvfh: bool, zabha: bool, zacas: bool) {
         self.zvfh_enabled = zvfh;
         self.zabha_enabled = zabha;
+        self.zacas_enabled = zacas;
     }
 
     /// Decode with this hart's extension switches.
@@ -806,9 +807,14 @@ impl Cpu {
             rva23: self.rva23_enabled,
             vector: self.vector_enabled,
             zabha: self.zabha_enabled,
+            zacas: self.zacas_enabled,
         })
     }
 
+    /// Turn V on or off on its own; [`Cpu::set_rva23_enabled`] sets it with
+    /// the rest of the profile.  A hart with the RVA23 scalar extensions but
+    /// no vector unit is RVA23 minus V.  Gates the vector encodings, the
+    /// `misa` V bit, `mstatus.VS` and the vector CSRs.
     pub const fn set_vector_enabled(&mut self, on: bool) {
         self.vector_enabled = on;
         self.zvfh_enabled = on;
@@ -3083,6 +3089,7 @@ pub fn decode(a: u64, word: u32, rva23: bool, vector: bool) -> Uop {
         rva23,
         vector,
         zabha: rva23,
+        zacas: rva23,
     })
 }
 

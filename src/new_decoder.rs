@@ -115,11 +115,14 @@ const fn sign_extend(value: u32, bits: u32) -> i32 {
 /// vector members of RVA23).  With `vector` clear every vector encoding
 /// decodes to `Op::Unimp` (illegal instruction), which is exactly what a hart
 /// without V does.
+#[allow(clippy::struct_excessive_bools)] // one switch an extension
 pub struct Decoder {
     pub rva23: bool,
     pub vector: bool,
-    /// Zabha, the byte and halfword AMOs (RVA23 makes it optional)
+    /// Zabha, the byte and halfword AMOs, and Zacas, amocas (RVA23 makes both
+    /// optional)
     pub zabha: bool,
+    pub zacas: bool,
 }
 
 impl RiscvDecoder for Decoder {
@@ -1502,7 +1505,7 @@ fn decode_amo(a: u64, insn: u32, c: &mut Decoder, op: Op) -> Uop {
 /// it supplies the comparand — so it is named again through the third source
 /// slot.
 fn decode_amocas(a: u64, insn: u32, c: &mut Decoder, op: Op) -> Uop {
-    if !c.rva23 {
+    if !c.zacas {
         return Decoder::unimp(a, insn, c);
     }
     Uop {

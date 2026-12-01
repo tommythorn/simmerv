@@ -133,12 +133,17 @@ pub unsafe extern "C" fn simmerv_set_isa(ctx: *mut SimmervCtx, rva23: bool, vect
     }
 }
 
-/// Turn the optional Zvfh and Zabha off (or on) after `simmerv_set_isa`, which
-/// sets them with V and RVA23.
+/// Turn the optional Zvfh, Zabha and Zacas off (or on) after
+/// `simmerv_set_isa`, which sets them with V and RVA23.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn simmerv_set_extensions(ctx: *mut SimmervCtx, zvfh: bool, zabha: bool) {
+pub unsafe extern "C" fn simmerv_set_extensions(
+    ctx: *mut SimmervCtx,
+    zvfh: bool,
+    zabha: bool,
+    zacas: bool,
+) {
     if let Some(ctx) = unsafe { ctx.as_mut() } {
-        ctx.emu.cpu.set_extensions(zvfh, zabha);
+        ctx.emu.cpu.set_extensions(zvfh, zabha, zacas);
     }
 }
 

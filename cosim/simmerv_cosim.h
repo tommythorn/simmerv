@@ -54,10 +54,10 @@ void        simmerv_set_pc(SimmervCtx*, uint64_t pc);
 // The instruction set: rva23 = the RVA23 scalar extensions, vector = V (with
 // Zvbb, Zvkt). Default: neither (RVA22). mstatus.VS starts Off.
 void        simmerv_set_isa(SimmervCtx*, bool rva23, bool vector);
-// Turn the optional Zvfh and Zabha off (or on) after simmerv_set_isa, which
-// sets them with V and RVA23. Without Zvfh, SEW 16 takes only Zvfhmin's and
-// V's conversions to and from f32.
-void        simmerv_set_extensions(SimmervCtx*, bool zvfh, bool zabha);
+// Turn the optional Zvfh, Zabha and Zacas off (or on) after simmerv_set_isa,
+// which sets them with V and RVA23. Without Zvfh, SEW 16 takes only Zvfhmin's
+// and V's conversions to and from f32.
+void        simmerv_set_extensions(SimmervCtx*, bool zvfh, bool zabha, bool zacas);
 // Vector register idx (0..31): bytes 0..7 in *lo, 8..15 in *hi.
 void        simmerv_read_vreg(SimmervCtx*, uint32_t idx, uint64_t *lo, uint64_t *hi);
 // vl, vtype, vstart.
