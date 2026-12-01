@@ -341,6 +341,21 @@ for lmul in ("m2", "m4", "m8"):
             t("vrgather.vi v24, v8, 31", **kw)
             for ix in (1, vlmax // 2 + 1, vlmax - 1, vlmax, 300):
                 t("vrgather.vx v24, v8, a2", prep=[f"li a2, {ix}"], **kw)
+# The widening adds and subtracts at every LMUL whose destination group fits
+# (EMUL = 2 LMUL), masked and not, in every form: destination register r takes
+# the narrow sources' half r mod 2, and a negative scalar extends by signedness.
+for lmul in ("mf4", "mf2", "m1", "m2", "m4"):
+    for sew in (8, 16, 32):
+        if (lmul == "mf4" and sew > 16) or (lmul == "mf2" and sew > 32):
+            continue
+        vlmax = (128 // sew) * int(lmul[1]) if lmul[1] != "f" else 128 // sew // int(lmul[2])
+        kw = dict(sew=sew, lmul=lmul, avl=max(vlmax - 1, 1))
+        for m in ("", ", v0.t"):
+            for op in ("vwaddu", "vwadd", "vwsubu", "vwsub"):
+                t(f"{op}.vv v24, v8, v16{m}", **kw)
+                t(f"{op}.vx v24, v8, a2{m}", prep=["li a2, -3"], **kw)
+                t(f"{op}.wv v24, v8, v16{m}", **kw)
+                t(f"{op}.wx v24, v8, a2{m}", **kw)
 # The permutations at every LMUL, masked and not, with offsets inside a
 # register, across registers and past the group: a destination register takes
 # elements from one or two source registers (any of them for a gather), a
