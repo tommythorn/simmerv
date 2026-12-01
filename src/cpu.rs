@@ -411,12 +411,17 @@ pub struct Cpu {
     // The vector unit and its mstatus.VS field.  `rva23_enabled` is the
     // build-the-machine-as-RVA23 switch for the scalar extensions (Zcb, Zimop,
     // Zcmop, Zfa, Zawrs, Zacas, Zabha); `vector_enabled` is V's (with Zvbb,
-    // Zvkt): with it clear the decoder rejects every vector encoding and none
-    // of this state is reachable.  `set_rva23_enabled` sets both.
+    // Zvkt, Zvfh): with it clear the decoder rejects every vector encoding and
+    // none of this state is reachable.  `set_rva23_enabled` sets both.  RVA23
+    // makes Zabha and Zvfh optional: `zabha_enabled` and `zvfh_enabled` follow
+    // the two switches unless `set_extensions` turns them off (a hart with
+    // Zvfhmin only takes SEW 16 in the conversions to and from f32).
     pub v: VectorUnit,
     pub vs: u8,
     pub rva23_enabled: bool,
     pub vector_enabled: bool,
+    pub zabha_enabled: bool,
+    pub zvfh_enabled: bool,
 
     /// Widest `satp` MODE this hart accepts, as the raw encoding (8 = Sv39,
     /// 9 = Sv48, 10 = Sv57).
@@ -571,6 +576,8 @@ impl Cpu {
             vs: 1,
             rva23_enabled: false,
             vector_enabled: false,
+            zabha_enabled: false,
+            zvfh_enabled: false,
             max_satp_mode: SatpMode::Sv39 as u64,
 
             seqno: 0,
@@ -778,6 +785,7 @@ impl Cpu {
 
     pub const fn set_rva23_enabled(&mut self, on: bool) {
         self.rva23_enabled = on;
+        self.zabha_enabled = on;
         self.set_vector_enabled(on);
     }
 
@@ -785,8 +793,25 @@ impl Cpu {
     /// the rest of the profile.  A hart with the RVA23 scalar extensions but
     /// no vector unit is RVA23 minus V.  Gates the vector encodings, the
     /// `misa` V bit, `mstatus.VS` and the vector CSRs.
+    /// Turn the optional Zvfh and Zabha off (or back on) after
+    /// [`Cpu::set_rva23_enabled`] / [`Cpu::set_vector_enabled`] set them.
+    pub const fn set_extensions(&mut self, zvfh: bool, zabha: bool) {
+        self.zvfh_enabled = zvfh;
+        self.zabha_enabled = zabha;
+    }
+
+    /// Decode with this hart's extension switches.
+    fn decode_at(&self, a: u64, word: u32) -> Uop {
+        decode_with(a, word, new_decoder::Decoder {
+            rva23: self.rva23_enabled,
+            vector: self.vector_enabled,
+            zabha: self.zabha_enabled,
+        })
+    }
+
     pub const fn set_vector_enabled(&mut self, on: bool) {
         self.vector_enabled = on;
+        self.zvfh_enabled = on;
         let v_bit = 1u64 << (b'V' - b'A');
         if on {
             self.csr.misa |= v_bit;
@@ -1190,7 +1215,7 @@ impl Cpu {
                 break;
             }
 
-            let uop = decode(fetch_pc, insn, self.rva23_enabled, self.vector_enabled);
+            let uop = self.decode_at(fetch_pc, insn);
 
             if matches!(uop.op, Op::CUnimp | Op::End) {
                 if i == 0 {
@@ -1299,7 +1324,7 @@ impl Cpu {
         let insn_addr = self.pc;
         let insn = self.memop_code(insn_addr)? as u32;
         self.pc += if insn & 3 == 3 { 4 } else { 2 };
-        let uop = decode(insn_addr, insn, self.rva23_enabled, self.vector_enabled);
+        let uop = self.decode_at(insn_addr, insn);
         if matches!(uop.op, Op::CUnimp | Op::End) {
             return Err(Exception {
                 trap: Trap::IllegalInstruction,
@@ -1439,7 +1464,7 @@ impl Cpu {
         };
         cap.insn = insn;
         self.pc += if insn & 3 == 3 { 4 } else { 2 };
-        let uop = decode(insn_addr, insn, self.rva23_enabled, self.vector_enabled);
+        let uop = self.decode_at(insn_addr, insn);
         if matches!(uop.op, Op::CUnimp | Op::End) {
             let exc = Exception {
                 trap: Trap::IllegalInstruction,
@@ -2457,7 +2482,7 @@ impl Cpu {
             rs2,
             imm,
             ..
-        } = decode(addr, insn as u32, self.rva23_enabled, self.vector_enabled);
+        } = self.decode_at(addr, insn as u32);
 
         let op = format!("{op:?}").to_lowercase(); // XXX More clever CAdd -> c.add
 
@@ -3034,7 +3059,7 @@ impl Cpu {
     /// Returns `Err(())` if the instruction word is illegal or cannot be
     /// decoded.
     pub fn get_register_info(&self, addr: u64, insn: u32) -> anyhow::Result<Uop> {
-        Ok(decode(addr, insn, self.rva23_enabled, self.vector_enabled))
+        Ok(self.decode_at(addr, insn))
     }
 }
 
@@ -3054,7 +3079,17 @@ pub const fn get_trap_cause(exc: &Exception) -> u64 {
 
 #[must_use]
 pub fn decode(a: u64, word: u32, rva23: bool, vector: bool) -> Uop {
-    let mut uop = decoder(a, word, &mut new_decoder::Decoder { rva23, vector });
+    decode_with(a, word, new_decoder::Decoder {
+        rva23,
+        vector,
+        zabha: rva23,
+    })
+}
+
+/// [`decode`] with the decoder's every switch given.
+#[must_use]
+pub fn decode_with(a: u64, word: u32, mut d: new_decoder::Decoder) -> Uop {
+    let mut uop = decoder(a, word, &mut d);
     let size: u8 = if word & 3 == 3 { 4 } else { 2 };
     let branch_flag: u8 = if Cpu::is_branch(uop.op) { 0x80 } else { 0 };
     uop.insn_size = size | branch_flag;
@@ -4517,9 +4552,14 @@ fn amo_narrow(
 fn amo_cas(cpu: &mut Cpu, addr: u64, swap: u64, cmp: u64, size: u64) -> ExecOut {
     etry!(cpu.mmu.amo_check(addr));
     let old = etry!(cpu.memop_read(addr, 0, size));
-    if old == zext_n(cmp, size) {
-        etry!(cpu.memop_write(addr, 0, swap, size));
+    // A failed compare stores the old value back: the access is a store either
+    // way, and the cosim records it as one (the read's record yields to the
+    // write's, as the other AMOs report theirs).
+    let new = if old == zext_n(cmp, size) { swap } else { old };
+    if cpu.mmu.cosim_mem_kind == 1 {
+        cpu.mmu.cosim_mem_kind = 0;
     }
+    etry!(cpu.memop_write(addr, 0, new, size));
     cpu.reservation = None;
     ExecOut::ok(sext_n(old, size))
 }

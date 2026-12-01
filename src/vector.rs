@@ -1600,6 +1600,18 @@ fn op_mvx(cpu: &mut Cpu, c: &Ctx, op: Op) -> Result<u64, Exception> {
 
 // ── OPFVV / OPFVF ────────────────────────────────────────────────────────────
 
+/// What SEW 16 takes without Zvfh: Zvfhmin's vfwcvt.f.f.v and vfncvt.f.f.w, and
+/// V's conversions between 16-bit integers and f32 (VFUNARY0's vs1 01010,
+/// 01011, 01100, 10000, 10001, 10100, 10110, 10111).
+fn f32_conversion(c: &Ctx, op: Op) -> bool {
+    op == Op::VopFvv
+        && c.funct6 == 0b010010
+        && matches!(
+            c.vs1,
+            0b01010 | 0b01011 | 0b01100 | 0b10000 | 0b10001 | 0b10100 | 0b10110 | 0b10111
+        )
+}
+
 fn op_float(cpu: &mut Cpu, c: &Ctx, op: Op) -> Result<u64, Exception> {
     // Vector floating point updates fflags, so it needs FP state enabled and a
     // usable static rounding mode, exactly like the scalar F/D instructions.
@@ -1614,6 +1626,7 @@ fn op_float(cpu: &mut Cpu, c: &Ctx, op: Op) -> Result<u64, Exception> {
         return Err(illegal());
     }
     match c.sew {
+        2 if !cpu.zvfh_enabled && !f32_conversion(c, op) => Err(illegal()),
         2 => op_float_t::<Sf16, Sf32>(cpu, c, op, rm),
         4 => op_float_t::<Sf32, Sf64>(cpu, c, op, rm),
         // SEW=64 has no wider type; the widening opcodes reject themselves.

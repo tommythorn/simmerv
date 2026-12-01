@@ -118,6 +118,8 @@ const fn sign_extend(value: u32, bits: u32) -> i32 {
 pub struct Decoder {
     pub rva23: bool,
     pub vector: bool,
+    /// Zabha, the byte and halfword AMOs (RVA23 makes it optional)
+    pub zabha: bool,
 }
 
 impl RiscvDecoder for Decoder {
@@ -1095,9 +1097,15 @@ impl RiscvDecoder for Decoder {
 
     // ---------------- Zacas ----------------
     fn amocas_b(a: u64, i: u32, c: &mut Self::Context) -> Uop {
+        if !c.zabha {
+            return Self::unimp(a, i, c);
+        }
         decode_amocas(a, i, c, Op::AmocasB)
     }
     fn amocas_h(a: u64, i: u32, c: &mut Self::Context) -> Uop {
+        if !c.zabha {
+            return Self::unimp(a, i, c);
+        }
         decode_amocas(a, i, c, Op::AmocasH)
     }
     fn amocas_w(a: u64, i: u32, c: &mut Self::Context) -> Uop {
@@ -1484,7 +1492,7 @@ fn decode_mop(a: u64, insn: u32, c: &mut Decoder) -> Uop {
 
 /// A Zabha byte/halfword AMO: same shape as the existing word/doubleword AMOs.
 fn decode_amo(a: u64, insn: u32, c: &mut Decoder, op: Op) -> Uop {
-    if !c.rva23 {
+    if !c.zabha {
         return Decoder::unimp(a, insn, c);
     }
     decode_r(a, insn, op)
