@@ -341,6 +341,37 @@ for lmul in ("m2", "m4", "m8"):
             t("vrgather.vi v24, v8, 31", **kw)
             for ix in (1, vlmax // 2 + 1, vlmax - 1, vlmax, 300):
                 t("vrgather.vx v24, v8, a2", prep=[f"li a2, {ix}"], **kw)
+# The permutations at every LMUL, masked and not, with offsets inside a
+# register, across registers and past the group: a destination register takes
+# elements from one or two source registers (any of them for a gather), a
+# masked-off element keeps the old destination, and vstart skips the elements
+# below it.  The gather indices are vs1's random elements and, kept below 16,
+# ones that land inside small groups.
+for lmul in ("mf2", "m1", "m2", "m4", "m8"):
+    for sew in (8, 16, 32, 64):
+        if lmul == "mf2" and sew == 64:
+            continue
+        vlmax = (128 // sew) * int(lmul[1]) if lmul[0] == "m" and lmul[1] != "f" else 64 // sew
+        kw = dict(sew=sew, lmul=lmul, avl=max(vlmax - 1, 1))
+        for m in ("", ", v0.t"):
+            t(f"vslideup.vi v24, v8, 5{m}", **kw)
+            t(f"vslidedown.vi v24, v8, 5{m}", **kw)
+            for ix in (1, vlmax // 2 + 1, vlmax + 2):
+                t(f"vslideup.vx v24, v8, a2{m}", prep=[f"li a2, {ix}"], **kw)
+                t(f"vslidedown.vx v24, v8, a2{m}", prep=[f"li a2, {ix}"], **kw)
+            t(f"vslide1up.vx v24, v8, a2{m}", **kw)
+            t(f"vslide1down.vx v24, v8, a2{m}", **kw)
+            t(f"vrgather.vv v24, v8, v16{m}", **kw)
+            t(f"vrgather.vv v24, v8, v16{m}", prep=["vand.vi v16, v16, 15"], **kw)
+            t(f"vrgather.vx v24, v8, a2{m}", prep=[f"li a2, {vlmax // 2 + 1}"], **kw)
+            t(f"vrgatherei16.vv v24, v8, v16{m}", prep=["vand.vi v16, v16, 15"], **kw)
+            if sew >= 32:
+                t(f"vfslide1up.vf v24, v8, ft0{m}", **kw)
+                t(f"vfslide1down.vf v24, v8, ft0{m}", **kw)
+        t("vcompress.vm v24, v8, v16", **kw)
+        t("vslideup.vx v24, v8, a2", prep=["li a2, 3", "csrwi vstart, 2"], **kw)
+        t("vslidedown.vx v24, v8, a2, v0.t", prep=["li a2, 3", "csrwi vstart, 2"], **kw)
+        t("vrgather.vv v24, v8, v16", prep=["vand.vi v16, v16, 15", "csrwi vstart, 2"], **kw)
 # vl = 0 and vl = vlmax
 t("vadd.vv v1, v2, v3", avl=0)
 t("vadd.vv v1, v2, v3", avl=64)

@@ -922,6 +922,9 @@ fn op_integer(cpu: &mut Cpu, c: &Ctx, op: Op) -> Result<u64, Exception> {
         0b001110 => {
             require_vm(cpu)?;
             if vv {
+                // the index group is EEW 16 (2 bytes): its EMUL past 8 is
+                // reserved
+                scale_lmul(c.lmul, 2, sew).ok_or_else(illegal)?;
                 for i in c.vstart..c.vl {
                     if !c.active(&cpu.v, i) {
                         continue;
