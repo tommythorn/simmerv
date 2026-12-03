@@ -362,6 +362,30 @@ for lmul in ("mf2", "m1", "m2", "m4"):
                            "vwmacc.vv v24, v8, v16", "vwmaccu.vx v24, a2, v8",
                            "vwmaccsu.vv v24, v8, v16", "vwmaccus.vx v24, a2, v8"):
                     t(f"{op}{m}", prep=["li a2, -3"], **kw)
+# The shifts at every LMUL and SEW, masked and not: each form's amount (vs1's element, a scalar
+# whose low bits exceed SEW's, the largest immediate), the scaling shifts in each rounding mode, and
+# the narrowing shifts and clips at a vl that fills both halves of every destination register.
+for lmul in ("mf2", "m1", "m2", "m4"):
+    for sew in (8, 16, 32, 64):
+        if lmul == "mf2" and sew == 64:
+            continue
+        vlmax = (128 // sew) * int(lmul[1]) if lmul[1] != "f" else 128 // sew // int(lmul[2])
+        kw = dict(sew=sew, lmul=lmul, avl=max(vlmax - 1, 1))
+        for m in ("", ", v0.t"):
+            for op in ("vsll.vv v24, v8, v16", "vsrl.vx v24, v8, a2", "vsra.vv v24, v8, v16",
+                       "vsra.vi v24, v8, 31", "vsll.vi v24, v8, 1", "vsrl.vi v24, v8, 0"):
+                t(f"{op}{m}", prep=["li a2, -3"], **kw)
+            for rm in range(4):
+                t(f"vssrl.vv v24, v8, v16{m}", vxrm=rm, **kw)
+                t(f"vssra.vx v24, v8, a2{m}", vxrm=rm, prep=["li a2, 5"], **kw)
+            if sew < 64:
+                for op in ("vnsrl.wv v24, v8, v16", "vnsra.wx v24, v8, a2", "vnsrl.wi v24, v8, 0",
+                           "vnsra.wi v24, v8, 9"):
+                    t(f"{op}{m}", prep=["li a2, -3"], **kw)
+                for rm in range(4):
+                    t(f"vnclipu.wv v24, v8, v16{m}", vxrm=rm, **kw)
+                    t(f"vnclip.wx v24, v8, a2{m}", vxrm=rm, prep=["li a2, 3"], **kw)
+                    t(f"vnclip.wi v24, v8, 0{m}", vxrm=rm, **kw)
 # The widening adds and subtracts at every LMUL whose destination group fits
 # (EMUL = 2 LMUL), masked and not, in every form: destination register r takes
 # the narrow sources' half r mod 2, and a negative scalar extends by signedness.
