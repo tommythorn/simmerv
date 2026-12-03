@@ -408,6 +408,62 @@ for lmul in ("mf2", "m1", "m2", "m4", "m8"):
         t("vslideup.vx v24, v8, a2", prep=["li a2, 3", "csrwi vstart, 2"], **kw)
         t("vslidedown.vx v24, v8, a2, v0.t", prep=["li a2, 3", "csrwi vstart, 2"], **kw)
         t("vrgather.vv v24, v8, v16", prep=["vand.vi v16, v16, 15", "csrwi vstart, 2"], **kw)
+# vmerge and vid at every LMUL and SEW, with a tail and from vstart: element e of the group is in
+# register e / n, a vmerge element v0 leaves clear takes vs2's, a masked vid's keeps the old.
+for lmul in ("mf2", "m1", "m2", "m4", "m8"):
+    for sew in (8, 16, 32, 64):
+        if lmul == "mf2" and sew == 64:
+            continue
+        vlmax = (128 // sew) * int(lmul[1]) if lmul[1] != "f" else 64 // sew
+        kw = dict(sew=sew, lmul=lmul, avl=max(vlmax - 1, 1))
+        for op in ("vmerge.vvm v24, v8, v16, v0", "vmerge.vxm v24, v8, a2, v0",
+                   "vmerge.vim v24, v8, -5, v0", "vid.v v24", "vid.v v24, v0.t"):
+            t(op, prep=["li a2, -3"], **kw)
+        t("vmerge.vvm v24, v8, v16, v0", prep=["csrwi vstart, 2"], **kw)
+        t("vid.v v24, v0.t", prep=["csrwi vstart, 2"], **kw)
+# The unit-stride segments at every nf and EEW, a full and a short vl, from a base a doubleword
+# boundary does not align (a doubleword holds parts of two segments), from vstart, fault-only-first,
+# at a fractional EMUL and at EMUL 2.
+for nf in range(2, 9):
+    for eew in (8, 16, 32, 64):
+        vlmax = 128 // eew
+        for avl, m in ((vlmax, 0), (vlmax - 1, 3), (max(vlmax // 2, 1), 5), (vlmax, 1)):
+            pre = [f"addi a0, a0, {m * eew // 8}"] if m else []
+            t(f"vlseg{nf}e{eew}.v v8, (a0)", sew=eew, avl=avl, prep=pre)
+            t(f"vsseg{nf}e{eew}.v v8, (a0)", sew=eew, avl=avl, prep=pre)
+        t(f"vlseg{nf}e{eew}.v v8, (a0)", sew=eew, avl=vlmax, prep=["csrwi vstart, 2"])
+        t(f"vsseg{nf}e{eew}.v v8, (a0)", sew=eew, avl=vlmax, prep=[f"addi a0, a0, {3 * eew // 8}", "csrwi vstart, 1"])
+        t(f"vlseg{nf}e{eew}ff.v v8, (a0)", sew=eew, avl=vlmax)
+    t(f"vlseg{nf}e8.v v8, (a0)", sew=16, avl=8, prep=["addi a0, a0, 1"])
+    t(f"vsseg{nf}e8.v v8, (a0)", sew=16, avl=7, prep=["addi a0, a0, 5"])
+    t(f"vlseg{nf}e8.v v8, (a0)", sew=8, lmul="mf2", avl=8, prep=["addi a0, a0, 3"])
+    if nf <= 4:
+        t(f"vlseg{nf}e8.v v8, (a0)", sew=8, lmul="m2", avl=29, prep=["addi a0, a0, 3"])
+        t(f"vsseg{nf}e8.v v8, (a0)", sew=8, lmul="m2", avl=29, prep=["addi a0, a0, 3"])
+# vzext and vsext at every factor, SEW and LMUL, masked and not, from vstart: register r of the
+# destination takes part r mod f of the source's register r / f.
+for f in (2, 4, 8):
+    for sew in (16, 32, 64):
+        if sew // f < 8:
+            continue
+        for lmul in ("m1", "m2", "m4", "m8"):
+            vlmax = (128 // sew) * int(lmul[1])
+            kw = dict(sew=sew, lmul=lmul, avl=max(vlmax - 1, 1))
+            t(f"vzext.vf{f} v24, v8", **kw)
+            t(f"vsext.vf{f} v24, v8, v0.t", **kw)
+        t(f"vsext.vf{f} v24, v8", sew=sew, lmul="m2", avl=(256 // sew) - 1, prep=["csrwi vstart, 2"])
+t("vzext.vf2 v24, v8", sew=16, lmul="mf2", avl=4)
+# The FP moves at LMUL 1 and 4, their scalar NaN-boxed (flw's) and not (a double's high half).
+for sew in (32, 64):
+    for lmul in ("m1", "m4"):
+        vlmax = (128 // sew) * int(lmul[1])
+        kw = dict(sew=sew, lmul=lmul, avl=max(vlmax - 1, 1))
+        for pre in ([], ["flw ft0, 4(a0)"]):
+            t("vfmv.v.f v24, ft0", prep=pre, **kw)
+            t("vfmerge.vfm v24, v8, ft0, v0", prep=pre, **kw)
+            t("vfmv.s.f v24, ft0", prep=pre, **kw)
+            t("vfmv.f.s ft1, v8", prep=pre, **kw)
+    t("vfmv.s.f v24, ft0", sew=sew, avl=3, prep=["csrwi vstart, 3"])
 # vl = 0 and vl = vlmax
 t("vadd.vv v1, v2, v3", avl=0)
 t("vadd.vv v1, v2, v3", avl=64)
