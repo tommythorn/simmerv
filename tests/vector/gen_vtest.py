@@ -597,6 +597,21 @@ for n in (0, 3, 7):
 t("wrs.nto")
 t("wrs.sto")
 
+# x0 as the .vx scalar, at one and two registers, each after a .vx of a2.
+X0 = ("vadd.vx v4, v2, x0", "vrsub.vx v4, v2, x0", "vmax.vx v4, v2, x0", "vminu.vx v4, v2, x0",
+      "vadd.vx v4, v2, x0, v0.t", "vmseq.vx v1, v2, x0", "vmsgt.vx v1, v2, x0",
+      "vmerge.vxm v4, v2, x0, v0", "vmadc.vxm v1, v2, x0, v0", "vsbc.vxm v4, v2, x0, v0",
+      "vmul.vx v4, v2, x0", "vmulh.vx v4, v2, x0", "vmacc.vx v4, x0, v6", "vdivu.vx v4, v2, x0",
+      "vrem.vx v4, v2, x0", "vsll.vx v4, v2, x0", "vsra.vx v4, v2, x0", "vssrl.vx v4, v2, x0",
+      "vrgather.vx v4, v2, x0", "vslideup.vx v4, v2, x0", "vslidedown.vx v4, v2, x0",
+      "vslide1up.vx v4, v2, x0", "vslide1down.vx v4, v2, x0", "vmv.v.x v4, x0", "vmv.s.x v4, x0")
+X0W = ("vwadd.vx v8, v2, x0", "vwaddu.vx v8, v2, x0", "vwsub.wx v8, v12, x0", "vwmul.vx v8, v2, x0",
+       "vwmaccu.vx v8, x0, v2", "vnclip.wx v4, v8, x0", "vnsrl.wx v4, v8, x0")
+for lmul in ("m1", "m2"):
+    for sew in (8, 16, 32, 64):
+        for op in X0 + (X0W if sew < 64 else ()):
+            t(op, sew=sew, lmul=lmul, avl=13, prep=("vadd.vx v28, v28, a2",))
+
 # ── emit ─────────────────────────────────────────────────────────────────────
 
 PROLOGUE = r"""
