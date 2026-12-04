@@ -464,6 +464,20 @@ for nf in range(2, 9):
     if nf <= 4:
         t(f"vlseg{nf}e8.v v8, (a0)", sew=8, lmul="m2", avl=29, prep=["addi a0, a0, 3"])
         t(f"vsseg{nf}e8.v v8, (a0)", sew=8, lmul="m2", avl=29, prep=["addi a0, a0, 3"])
+# ...at EMUL 2 and 4 (nf * EMUL up to 8): every EEW, a full vl, a short one ending in each register
+# of the group, from a base a doubleword boundary does not align, fault-only-first, and an EMUL
+# above LMUL (EEW above SEW).
+for nf, lmul in ((2, "m2"), (2, "m4"), (3, "m2"), (4, "m2")):
+    for eew in (8, 16, 32, 64):
+        vlmax = (128 // eew) * int(lmul[1])
+        avls = [(vlmax, 0), (vlmax - 1, 3), (vlmax, 1)] + [(r * vlmax // int(lmul[1]) - 1, 5) for r in range(1, int(lmul[1]))]
+        for avl, m in avls:
+            pre = [f"addi a0, a0, {m * eew // 8}"] if m else []
+            t(f"vlseg{nf}e{eew}.v v8, (a0)", sew=eew, lmul=lmul, avl=avl, prep=pre)
+            t(f"vsseg{nf}e{eew}.v v8, (a0)", sew=eew, lmul=lmul, avl=avl, prep=pre)
+        t(f"vlseg{nf}e{eew}ff.v v8, (a0)", sew=eew, lmul=lmul, avl=vlmax)
+    t(f"vlseg{nf}e16.v v8, (a0)", sew=8, lmul=f"m{int(lmul[1]) // 2}", avl=11, prep=["addi a0, a0, 6"])
+    t(f"vsseg{nf}e16.v v8, (a0)", sew=8, lmul=f"m{int(lmul[1]) // 2}", avl=11, prep=["addi a0, a0, 6"])
 # vzext and vsext at every factor, SEW and LMUL, masked and not, from vstart: register r of the
 # destination takes part r mod f of the source's register r / f.
 for f in (2, 4, 8):
