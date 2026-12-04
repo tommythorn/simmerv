@@ -478,6 +478,26 @@ for nf, lmul in ((2, "m2"), (2, "m4"), (3, "m2"), (4, "m2")):
         t(f"vlseg{nf}e{eew}ff.v v8, (a0)", sew=eew, lmul=lmul, avl=vlmax)
     t(f"vlseg{nf}e16.v v8, (a0)", sew=8, lmul=f"m{int(lmul[1]) // 2}", avl=11, prep=["addi a0, a0, 6"])
     t(f"vsseg{nf}e16.v v8, (a0)", sew=8, lmul=f"m{int(lmul[1]) // 2}", avl=11, prep=["addi a0, a0, 6"])
+# Strided and indexed accesses of 13 to 32 elements at e8, masked and not, from vstart past element 16,
+# and the ordered and unordered indexed and the strided segments of nf 2 to 4 at 16 elements.
+for lmul, avl in (("m1", 16), ("m1", 13), ("m2", 32), ("m2", 21)):
+    ix = [f"vsetvli x0, t0, e8, {lmul}, ta, ma", "vid.v v24", "vsll.vi v24, v24, 1", f"vsetvli t1, t0, e8, {lmul}, ta, ma"]
+    for m in ("", ", v0.t"):
+        t(f"vlse8.v v8, (a0), a2{m}", sew=8, lmul=lmul, avl=avl, prep=["li a2, 3"])
+        t(f"vsse8.v v8, (a0), a2{m}", sew=8, lmul=lmul, avl=avl, prep=["li a2, 5"])
+        for o in ("u", "o"):
+            t(f"vl{o}xei8.v v8, (a0), v24{m}", sew=8, lmul=lmul, avl=avl, prep=ix)
+            t(f"vs{o}xei8.v v8, (a0), v24{m}", sew=8, lmul=lmul, avl=avl, prep=ix)
+    t("vlse8.v v8, (a0), a2", sew=8, lmul=lmul, avl=avl, prep=["li a2, 3", f"csrwi vstart, {avl - 3}"])
+    t("vsuxei8.v v8, (a0), v24", sew=8, lmul=lmul, avl=avl, prep=ix + [f"csrwi vstart, {avl - 2}"])
+for nf in (2, 3, 4):
+    ix = ["vsetvli x0, t0, e8, m1, ta, ma", "vid.v v24", "vsll.vi v24, v24, 2", "vsetvli t1, t0, e8, m1, ta, ma"]
+    for m in ("", ", v0.t"):
+        for o in ("u", "o"):
+            t(f"vl{o}xseg{nf}ei8.v v8, (a0), v24{m}", sew=8, avl=16, prep=ix)
+            t(f"vs{o}xseg{nf}ei8.v v8, (a0), v24{m}", sew=8, avl=16, prep=ix)
+        t(f"vlsseg{nf}e8.v v8, (a0), a2{m}", sew=8, avl=16, prep=["li a2, 7"])
+        t(f"vssseg{nf}e8.v v8, (a0), a2{m}", sew=8, avl=16, prep=["li a2, 7"])
 # vzext and vsext at every factor, SEW and LMUL, masked and not, from vstart: register r of the
 # destination takes part r mod f of the source's register r / f.
 for f in (2, 4, 8):
